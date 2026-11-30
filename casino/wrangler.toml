@@ -16,6 +16,7 @@
 name = "nebula-casino"
 main = "cloudflare/worker.mjs"
 compatibility_date = "2025-09-01"
+send_metrics = false
 
 # One Durable Object instance ("station" — see worker.mjs) is the whole
 # floor: all players, all wallets, both rooms, one shared station.
