@@ -11,7 +11,7 @@
 #
 # CI/CD: .github/workflows/deploy.yml runs `npx wrangler deploy` with
 #   CLOUDFLARE_API_TOKEN (optional CLOUDFLARE_ACCOUNT_ID for multi-account
-#   tokens). Tests gate the deploy.
+#   tokens). A dry run gates the deploy.
 # ─────────────────────────────────────────────────────────────────────
 name = "nebula-casino"
 main = "cloudflare/worker.mjs"

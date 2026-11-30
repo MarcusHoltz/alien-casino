@@ -159,7 +159,7 @@ that would run short is quietly restored to a full stack first.</p>
 
 <h2>RUN THE FLOOR</h2>
 <p>On a host with Docker: <code>docker compose up -d --build casino</code> serves the deck on
-port 8910. <code>docker compose run --rm casino npm test</code> runs the relay and Worker tests.
+port 8910.
 Opened as <code>file://</code>, the deck runs a local solo station — no network, no other players.</p>
 
 <h2>DEPLOY THE FLOOR</h2>
@@ -174,7 +174,7 @@ npx wrangler deploy       # from casino/, next to wrangler.toml</pre>
 <p>That gives you <code>https://nebula-casino.&lt;your-subdomain&gt;.workers.dev</code> — the deck,
 all seven machines, the cashier, the smoking room and the shared wallet socket on one URL.
 <code>npx wrangler dev</code> runs the same Worker locally; <code>npx wrangler deploy --dry-run</code>
-checks the bundle without credentials, while the test suite guards the asset boundary.</p>
+checks the bundle without credentials.</p>
 <p>Custom domain: <code>npx wrangler deploy --domain casino.example.com</code> serves the deck only
 at that hostname and turns the <code>workers.dev</code> URL off. From CI, set
 <code>CLOUDFLARE_CUSTOM_DOMAIN</code> instead; the Deploy workflow passes it and prints the
@@ -184,7 +184,7 @@ the deploy log then prints a yellow banner with the steps to fix it. The hostnam
 written into the repository.</p>
 <ul>
   <li><code>.assetsignore</code> keeps <code>server/</code>, <code>cloudflare/</code>,
-      <code>test/</code>, <code>wrangler.toml</code> and
+      <code>wrangler.toml</code> and
       <code>package.json</code> out of the public asset set. Keep it that way.</li>
   <li>One Durable Object instance named <code>station</code> is the floor. Wallets travel with
       their hibernating sockets; only ids, colors, counters and burn deadlines are persisted to
@@ -196,7 +196,7 @@ written into the repository.</p>
       3000), the edge twin of the Node relay's environment variable.</li>
   <li>Storage writes come from settles, cashouts, room changes and burns. That is why chips are
       batched in the client and why a single floor is the unit of scale.</li>
-  <li>CI runs <code>npm test</code> plus a wrangler dry run. The deploy workflow needs one
+  <li>CI runs a wrangler dry run. The deploy workflow needs one
       repository secret, <code>CLOUDFLARE_API_TOKEN</code> (template “Edit Cloudflare Workers”),
       and an optional <code>CLOUDFLARE_ACCOUNT_ID</code> for multi-account tokens.</li>
 </ul>

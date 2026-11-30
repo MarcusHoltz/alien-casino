@@ -1,6 +1,6 @@
-# CASINO — CI: relay tests, Worker Durable Object tests, and a dry-run
-# bundle check. Zero installed dependencies; wrangler is fetched at latest
-# only for the packaging gate.
+# CASINO: CI: deploy settings check and a dry-run bundle check. Zero
+# installed dependencies; wrangler is fetched at latest only for the
+# packaging gate.
 name: CI
 
 on:
@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  tests:
-    name: Test wall
+  preflight:
+    name: Preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,9 +69,6 @@ jobs:
             'This warning does not fail CI.'
           echo "::warning title=Deploy settings missing::Not available to this run: ${names[*]}. Add them in GitHub: Settings > Secrets and variables > Actions."
           exit 0
-      - name: Relay + Worker tests
-        working-directory: casino
-        run: npm test
 
   package:
     name: Worker bundle

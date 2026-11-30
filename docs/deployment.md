@@ -10,7 +10,6 @@ All commands below start from the `casino/` directory unless stated otherwise.
 
 ```bash
 cd casino
-npm test
 npx --yes wrangler@latest login
 npx --yes wrangler@latest deploy --dry-run
 npx --yes wrangler@latest deploy
@@ -70,7 +69,6 @@ From the repository root:
 
 ```bash
 docker build -t nebula-casino:verify casino
-docker run --rm nebula-casino:verify npm test
 ```
 
 To preflight and deploy with a token:
@@ -125,7 +123,6 @@ These paths must return `404`:
 ```
 /server/server.mjs
 /cloudflare/worker.mjs
-/test/worker-do.test.mjs
 /wrangler.toml
 ```
 
@@ -147,11 +144,11 @@ Requirements:
 
 ## Deploying from CI
 
-Both CI systems run the same deploy steps inline in their config files: `.github/workflows/deploy.yml` and `.gitlab-ci.yml`. They check the settings, run `wrangler deploy` (with `--domain` when a custom domain is set), and print colored banners in the job log. Every deploy run ends in a big ASCII banner: green SUCCESS or red FAILED. GitHub prints it in its own step (`SUCCESS → <url>`, `DEPLOY FAILED`, `TESTS FAILED`) and on the run's summary page. GitLab prints it at the end of the job log, from `after_script`.
+Both CI systems run the same deploy steps inline in their config files: `.github/workflows/deploy.yml` and `.gitlab-ci.yml`. They check the settings, run `wrangler deploy` (with `--domain` when a custom domain is set), and print colored banners in the job log. Every deploy run ends in a big ASCII banner: green SUCCESS or red FAILED. GitHub prints it in its own step (`SUCCESS → <url>`, `DEPLOY FAILED`, `DRY RUN FAILED`) and on the run's summary page. GitLab prints it at the end of the job log, from `after_script`.
 
 | Banner | When | Job result |
 | --- | --- | --- |
-| Red: FAILED, TESTS FAILED | A test or the dry run failed. Nothing is deployed. | fails |
+| Red: FAILED, DRY RUN FAILED | The dry run failed. Nothing is deployed. | fails |
 | Red: FAILED, DEPLOY STOPPED | `CLOUDFLARE_API_TOKEN` missing, `CLOUDFLARE_ACCOUNT_ID` not 32 hex characters, or `CLOUDFLARE_CUSTOM_DOMAIN` not a bare hostname. Lists each problem. Nothing is deployed. | fails |
 | Red: FAILED, DEPLOY FAILED (wrangler exit code N) | Wrangler exited with an error, printed above in the log. Wrangler uploads the code before attaching routes and domains, so a late failure can leave the new code live. | fails |
 | Red: FAILED, DEPLOY FAILED BEFORE IT STARTED | A setup step (checkout, setup-node) failed before the deploy ran. Nothing is deployed. | fails |
@@ -160,7 +157,7 @@ Both CI systems run the same deploy steps inline in their config files: `.github
 | Yellow: URL SHOWS \*\*\* ? (GitHub) | `CLOUDFLARE_CUSTOM_DOMAIN` exists as a secret, so GitHub masks the URL. The SUCCESS step is named `SUCCESS (URL masked as ***, see banner)`. The banner lists the fix: add the Variable if missing, delete the Secret, run Deploy again. | passes |
 | Yellow: URL SHOWS [MASKED] ? (GitLab) | Any deploy with `CLOUDFLARE_CUSTOM_DOMAIN` set. GitLab cannot tell a job whether a variable is masked, so this note always shows; ignore it if the URL above it is readable. It lists the fix: delete the variable, add it again with Visibility: Visible, press Deploy again. | passes |
 
-Tests run on every push. They start with the same settings check, inlined in `.github/workflows/ci.yml` and `.gitlab-ci.yml`, which prints a yellow banner when a deploy setting is not available to that run. It never fails CI.
+The dry run runs on every push. It starts with the same settings check, inlined in `.github/workflows/ci.yml` and `.gitlab-ci.yml`, which prints a yellow banner when a deploy setting is not available to that run. It never fails CI.
 
 Settings:
 
@@ -176,14 +173,14 @@ The workflows are at the repository root, not under `casino/`. GitHub only reads
 
 1. Push the repository to GitHub and make sure Actions are enabled.
 2. Go to **Settings → Secrets and variables → Actions**. Add `CLOUDFLARE_API_TOKEN` (and `CLOUDFLARE_ACCOUNT_ID` if needed) on the **Secrets** tab, and `CLOUDFLARE_CUSTOM_DOMAIN` on the **Variables** tab.
-3. Every push and pull request runs `.github/workflows/ci.yml`: the settings check, tests, and a dry run. It never needs a token.
-4. Deploy only runs by hand: **Actions → Deploy → Run workflow**. It runs `npm test` and `wrangler deploy --dry-run`, then the inline Deploy step in `.github/workflows/deploy.yml`.
+3. Every push and pull request runs `.github/workflows/ci.yml`: the settings check and a dry run. It never needs a token.
+4. Deploy only runs by hand: **Actions → Deploy → Run workflow**. It runs `wrangler deploy --dry-run`, then the inline Deploy step in `.github/workflows/deploy.yml`.
 5. When it finishes, the green SUCCESS step, named `SUCCESS → <url>`, shows the URL in an ASCII banner. The run's summary page shows it as a link too. If `CLOUDFLARE_CUSTOM_DOMAIN` is a secret, the URL shows as `***`, the step is named `SUCCESS (URL masked as ***, see banner)`, and a yellow banner lists the fix.
 
 ### GitLab CI
 
 1. Go to **Settings → CI/CD → Variables**. Add `CLOUDFLARE_API_TOKEN` (and `CLOUDFLARE_ACCOUNT_ID` if needed) with **Mask variable** ticked. Add `CLOUDFLARE_CUSTOM_DOMAIN` with it unticked.
-2. Every pipeline runs the `tests` job: the settings check, tests, and a dry run.
+2. Every pipeline runs the `preflight` job: the settings check and a dry run.
 3. On `main`, the `deploy` job is a manual job: press its play button. It runs the inline deploy steps in `.gitlab-ci.yml`.
 4. The green SUCCESS banner at the end of the `deploy` job log shows the URL. With `CLOUDFLARE_CUSTOM_DOMAIN` set, a yellow note follows it on fixing `[MASKED]`; ignore it if the URL is readable.
 
@@ -195,7 +192,6 @@ To update the live game, run the Deploy workflow (GitLab: the `deploy` play butt
 
 ```bash
 cd casino
-npm test
 npx --yes wrangler@latest deploy --dry-run
 npx --yes wrangler@latest deploy
 ```
@@ -223,7 +219,7 @@ A rollback moves the version pointer. It does not undo a Durable Object migratio
 | Custom domain deploy fails on an existing record | The hostname already has a CNAME record. Delete that DNS record and deploy again. |
 | Docker build fails on `.wrangler/tmp` | `.dockerignore` excludes `.wrangler`; rebuild from the latest code. |
 | `wrangler dev` fails on Alpine with `workerd ENOENT` | Use `node:24-bookworm` for `dev`. Alpine is fine for deploy and dry-run. |
-| A source path serves 200 | Restore the exact patterns in `casino/.assetsignore` and run `npm test`. |
+| A source path serves 200 | Restore the exact patterns in `casino/.assetsignore`. |
 | Durable Object migration error | Keep the `v1` / `new_sqlite_classes = ["StationRoom"]` entry and deploy with Wrangler, not by pasting code into the dashboard. |
 
 ## Local development

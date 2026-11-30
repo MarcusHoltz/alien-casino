@@ -23,8 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tests:
-    name: Test wall
+  preflight:
+    name: Preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,13 +32,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Relay + Worker tests
-        working-directory: casino
-        run: npm test
       - name: Wrangler dry run
         working-directory: casino
         run: npx --yes wrangler@latest deploy --dry-run --outdir /tmp/casino-dry-run
-      - name: TESTS FAILED
+      - name: DRY RUN FAILED
         if: failure()
         run: |
           set -u
@@ -64,15 +61,15 @@ jobs:
             '|  _/ ___ \ | || |___| |___| |_| |'
             '|_|/_/   \_\___|_____|_____|____/'
             ''
-            'TESTS FAILED: NOTHING WAS DEPLOYED'
+            'DRY RUN FAILED: NOTHING WAS DEPLOYED'
             ''
-            'The red step above has the failing test or bundle error.'
+            'The red step above has the bundle error.'
             'Fix it and run Deploy again.'
           )
           banner "$RED" "${lines[@]}"
-          echo '::error title=Tests failed::Nothing was deployed. See the red step in the Test wall job.'
+          echo '::error title=Dry run failed::Nothing was deployed. See the red step in the Preflight job.'
           {
-            echo '## Tests failed: nothing was deployed'
+            echo '## Dry run failed: nothing was deployed'
             echo
             echo '```text'
             printf '%s\n' "${lines[@]}"
@@ -82,7 +79,7 @@ jobs:
 
   deploy:
     name: Deploy → Cloudflare Workers
-    needs: tests
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

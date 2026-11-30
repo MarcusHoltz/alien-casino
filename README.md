@@ -71,13 +71,6 @@ npm start
 
 The same URL works. Opening `casino/index.html` directly with `file://` gives you a solo version with no network and no other players.
 
-To run the tests:
-
-```bash
-cd casino
-npm test
-```
-
 ## Put it online
 
 The whole project deploys to the Cloudflare free tier as one Worker. The pages and the multiplayer socket live at the same address.
@@ -101,9 +94,9 @@ Nothing in the repository names your account or your domain. CI reads them from 
 | `CLOUDFLARE_CUSTOM_DOMAIN` | no | Variable (a Secret deploys, but the URL shows as `***`) | Variable, not masked | Serves the casino only at this hostname, e.g. `casino.example.com`. |
 
 1. Add the settings above.
-2. Push. Tests run on every push (and on GitHub pull requests). If a deploy setting is missing, the CI log shows a yellow warning banner; it never fails CI.
+2. Push. A Wrangler dry run runs on every push (and on GitHub pull requests). If a deploy setting is missing, the CI log shows a yellow warning banner; it never fails CI.
 3. Start the deploy by hand. GitHub: Actions > Deploy > Run workflow. GitLab: the play button on the `deploy` job of a `main` pipeline.
-4. Check the result. Every deploy run ends in a big ASCII banner. Success: a green SUCCESS banner with the live URL. GitHub shows it in a step named `SUCCESS → <url>` and on the run's summary page with the URL as a link. Failure (tests, settings, Wrangler, or a setup step): a red FAILED banner with the reason. GitHub shows it in a red `TESTS FAILED` or `DEPLOY FAILED` step and on the summary page. GitLab prints both at the end of the job log (after_script). DEPLOY STOPPED in the banner means missing or invalid settings; nothing was deployed. DEPLOY FAILED (wrangler exit code N) means Wrangler failed; its error is in the log just above.
+4. Check the result. Every deploy run ends in a big ASCII banner. Success: a green SUCCESS banner with the live URL. GitHub shows it in a step named `SUCCESS → <url>` and on the run's summary page with the URL as a link. Failure (dry run, settings, Wrangler, or a setup step): a red FAILED banner with the reason. GitHub shows it in a red `DRY RUN FAILED` or `DEPLOY FAILED` step and on the summary page. GitLab prints both at the end of the job log (after_script). DEPLOY STOPPED in the banner means missing or invalid settings; nothing was deployed. DEPLOY FAILED (wrangler exit code N) means Wrangler failed; its error is in the log just above.
 
 With `CLOUDFLARE_CUSTOM_DOMAIN` set, the deploy runs `wrangler deploy --domain <that value>`. Cloudflare creates the DNS record and certificate, and the `workers.dev` URL is turned off, so only your domain serves the casino. The domain's zone must be active in the same Cloudflare account, and the hostname must not already have a CNAME record. Without it, the deploy uses the `workers.dev` URL.
 

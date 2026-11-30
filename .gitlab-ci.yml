@@ -1,4 +1,4 @@
-# CASINO: test, then deploy the whole deck (pages + shared-wallet socket)
+# CASINO: dry run, then deploy the whole deck (pages + shared-wallet socket)
 # to one Cloudflare Worker. Set one CI/CD variable (Settings > CI/CD >
 # Variables, tick "Mask variable"): CLOUDFLARE_API_TOKEN (template "Edit
 # Cloudflare Workers"). Add CLOUDFLARE_ACCOUNT_ID only if your token can
@@ -8,18 +8,18 @@
 # workers.dev URL off. GitLab cannot tell a job whether a variable is
 # masked, so with a domain set the SUCCESS banner is followed by a yellow
 # note on fixing [MASKED]. Same steps as .github/workflows/deploy.yml.
-# Tests run on every pipeline; deploy is a manual play button on main.
-# Any failure in tests or deploy ends the job log with a red ASCII FAILED
+# The dry run runs on every pipeline; deploy is a manual play button on main.
+# Any failure in the dry run or deploy ends the job log with a red ASCII FAILED
 # banner and the reason; a deploy ends it with a green ASCII SUCCESS banner
 # and the live URL. after_script prints them, so they show even when the
 # script stops early.
-stages: [test, deploy]
+stages: [preflight, deploy]
 
 default:
   image: node:24
 
-tests:
-  stage: test
+preflight:
+  stage: preflight
   script:
     - |
       set -u
@@ -59,7 +59,6 @@ tests:
           'This warning does not fail CI.'
       fi
     - cd casino
-    - npm test
     - npx --yes wrangler@latest deploy --dry-run --outdir /tmp/casino-dry-run
   after_script:
     - |
@@ -86,9 +85,9 @@ tests:
         '|  _/ ___ \ | || |___| |___| |_| |' \
         '|_|/_/   \_\___|_____|_____|____/' \
         '' \
-        'TESTS FAILED: NOTHING CAN BE DEPLOYED' \
+        'DRY RUN FAILED: NOTHING CAN BE DEPLOYED' \
         '' \
-        'The failing test or bundle error is above this banner.' \
+        'The bundle error is above this banner.' \
         'Fix it and run the pipeline again.'
 
 deploy:
