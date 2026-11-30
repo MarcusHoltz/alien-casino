@@ -1,0 +1,20 @@
+# What never ships as a public static asset (same spirit as
+# .dockerignore). The deck itself is everything else in this folder.
+# The deployment-file test checks the active patterns; CI also bundles the
+# Worker with a Wrangler dry run.
+/.git
+/.github
+/.wrangler
+/cloudflare
+/server
+/test
+/Dockerfile
+/compose.yml
+/.dockerignore
+/.assetsignore
+/wrangler.toml
+/package.json
+.DS_Store
+.env*
+*.zip
+*.log

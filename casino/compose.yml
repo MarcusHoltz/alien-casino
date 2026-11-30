@@ -1,0 +1,7 @@
+services:
+  casino:
+    build: .
+    image: nebula-casino:latest
+    ports:
+      - "${CASINO_PORT:-8910}:8910"
+    restart: unless-stopped

@@ -1,0 +1,87 @@
+# CASINO — CI: relay tests, Worker Durable Object tests, and a dry-run
+# bundle check. Zero installed dependencies; wrangler is fetched at latest
+# only for the packaging gate.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Test wall
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Passes only "set" or "", never a secret value, so CI on every branch
+      # can warn (yellow banner, never a failure) when Deploy is not ready.
+      - name: Deploy settings check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && 'set' || '' }}
+          CLOUDFLARE_CUSTOM_DOMAIN: ${{ (vars.CLOUDFLARE_CUSTOM_DOMAIN != '' || secrets.CLOUDFLARE_CUSTOM_DOMAIN != '') && 'set' || '' }}
+        run: |
+          set -u
+
+          YELLOW=$'\e[1;30;43m'
+          RESET=$'\e[0m'
+          WIDTH=72
+
+          banner() {
+            local color=$1 line
+            shift
+            printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+            for line in "$@"; do
+              printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+            done
+            printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+          }
+
+          missing=() names=()
+          if [ -z "${CLOUDFLARE_API_TOKEN-}" ]; then
+            missing+=('- CLOUDFLARE_API_TOKEN      required to deploy')
+            names+=(CLOUDFLARE_API_TOKEN)
+          fi
+          if [ -z "${CLOUDFLARE_CUSTOM_DOMAIN-}" ]; then
+            missing+=('- CLOUDFLARE_CUSTOM_DOMAIN  optional; without it: workers.dev URL')
+            names+=(CLOUDFLARE_CUSTOM_DOMAIN)
+          fi
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo 'Deploy settings: CLOUDFLARE_API_TOKEN and CLOUDFLARE_CUSTOM_DOMAIN are available.'
+            exit 0
+          fi
+          banner "$YELLOW" \
+            'WARNING: DEPLOY SETTINGS NOT AVAILABLE TO THIS RUN' \
+            '' \
+            "${missing[@]}" \
+            '' \
+            'Add them in:' \
+            '  GitHub: Settings > Secrets and variables > Actions' \
+            'Pull requests from forks never receive them.' \
+            'This warning does not fail CI.'
+          echo "::warning title=Deploy settings missing::Not available to this run: ${names[*]}. Add them in GitHub: Settings > Secrets and variables > Actions."
+          exit 0
+      - name: Relay + Worker tests
+        working-directory: casino
+        run: npm test
+
+  package:
+    name: Worker bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Wrangler dry run
+        working-directory: casino
+        run: npx --yes wrangler@latest deploy --dry-run --outdir /tmp/casino-dry-run

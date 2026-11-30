@@ -1,0 +1,39 @@
+<!--
+
+  I watch them. That is all I do. I have never said a word to the
+  aliens and they have never said one to me, and I don't think they
+  know I'm here, which suits me fine. From up here the ship looks like
+  the fanciest thing ever built. The aliens ignore all of it. Their
+  whole day goes like this. They gamble. They win. They carry the
+  winnings to a silver counter and buy thin silver cigarettes that
+  glow. They smoke on occasion. Then they wander back and gamble
+  again. Gamble, win, buy, smoke, repeat, sixty times a day, forever.
+
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the title is glyph symbols only — nothing on this vessel is meant to be read -->
+<title>&#x2B2C;&nbsp;&#x25C8;&nbsp;&#x27E0;</title>
+<link rel="stylesheet" href="casino.css">
+</head>
+<body>
+
+<!-- the whole deck is one canvas; every pixel on it is art -->
+<canvas id="scene" width="320" height="180"></canvas>
+
+<!-- machine viewer: glyph bar + the machine's own screen -->
+<div id="player" hidden>
+  <canvas id="pbar" width="320" height="16"></canvas>
+  <div id="stage"></div>
+</div>
+
+<script src="games.js"></script>
+<script src="px.js"></script>
+<script src="station.js"></script>
+<script src="net.js"></script>
+<script src="casino.js"></script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Deck Manual</title>
+<style>
+  :root { --bg:#0b0c10; --panel:#12141a; --panel2:#171a21; --ink:#23262e; --line:#3a3f4d;
+    --bone:#cfc7b8; --boneD:#8a8577; --teal:#43e0b0; --tealD:#1d5f4e; --red:#b04038; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--bone);
+    font: 15px/1.65 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 28px 80px; }
+  h1 { font-size: 22px; color: var(--teal); letter-spacing: .06em; margin: 0 0 4px; }
+  h2 { font-size: 15px; color: var(--teal); border-bottom: 2px solid var(--ink);
+       padding-bottom: 6px; margin: 44px 0 14px; letter-spacing: .08em; }
+  a { color: var(--teal); }
+  code { background: var(--panel2); border: 1px solid var(--ink); padding: 1px 6px; font-size: 13px; }
+  pre { background: var(--panel); border: 1px solid var(--ink); border-left: 3px solid var(--tealD);
+        padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+  .rule { border-left: 3px solid var(--red); background: var(--panel); padding: 12px 16px; margin: 16px 0; }
+  ul { padding-left: 22px; } li { margin: 5px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; border: 1px solid var(--ink); padding: 6px 10px; vertical-align: top; }
+  th { color: var(--teal); background: var(--panel); }
+  .spoiler { color: var(--bg); background: var(--bg); }
+  .spoiler:hover { color: var(--boneD); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>THE DECK MANUAL</h1>
+<p style="color:var(--boneD)">Developer documentation for the vessel's casino deck. The deck itself
+renders nothing readable — this manual is the only place English lives, and it lives here on purpose.</p>
+
+<h2>THE ONE LAW</h2>
+<div class="rule">
+  <b>Nothing human-readable is ever rendered.</b> No Latin letters, no Arabic numerals, no emoji,
+  no card suits, no hearts, no dice pips, no ASCII arrows, no English strings in any rendering path.
+  Quantities are inscriptions in a procedurally forged numeral set. Labels are wordmarks of 2&ndash;4
+  glyphs. Feedback is color and motion. The tab title is glyph symbols only.
+</div>
+<ul>
+  <li>Every visible pixel is drawn with <code>fillRect</code> on Canvas 2D — no SVG, no
+      <code>&lt;img&gt;</code>, no icon fonts, no CSS-drawn icons, no gradients-as-art.</li>
+  <li>Components render on small logical canvases (e.g. 60&times;84) and scale up by
+      <b>integer</b> factors with <code>image-rendering: pixelated</code>.</li>
+  <li>Glyphs are generated fresh on every load — no two sessions share a symbol set.</li>
+</ul>
+
+<h2>FILES</h2>
+<table>
+  <tr><th>file</th><th>role</th></tr>
+  <tr><td><code>index.html</code></td><td>shell: one lobby canvas + the machine viewer overlay</td></tr>
+  <tr><td><code>casino.css</code></td><td>layout and color only — positions canvases, keeps the room dark</td></tr>
+  <tr><td><code>px.js</code></td><td>the glyph engine: species glyphs, alien numerals, chips, palette</td></tr>
+  <tr><td><code>casino.js</code></td><td>the deck: scene, wallet, routing (<code>?g=</code>), drag-order, bridge</td></tr>
+  <tr><td><code>casino-api.js</code></td><td>wallet bridge for machines (postMessage + same-origin)</td></tr>
+  <tr><td><code>games.js</code></td><td><b>the only file you edit</b> to add machines</td></tr>
+  <tr><td><code>games/*.html</code></td><td>the seven machine pages, all on the shared wallet</td></tr>
+  <tr><td><code>server/server.mjs</code></td><td>zero-dependency local relay: static files + WebSocket</td></tr>
+  <tr><td><code>cloudflare/worker.mjs</code></td><td>the same floor on Workers + WebSocket hibernation</td></tr>
+  <tr><td><code>wrangler.toml</code>, <code>.assetsignore</code></td><td>Worker config and the public asset boundary</td></tr>
+</table>
+
+<h2>ADD A MACHINE</h2>
+<ol>
+  <li>Drop your game HTML in <code>games/</code> (any name, any folder nesting).</li>
+  <li>Include the bridge: <code>&lt;script src="../casino-api.js"&gt;&lt;/script&gt;</code>
+      (adjust depth for folders) and, if you build pixel art, <code>&lt;script src="../px.js"&gt;&lt;/script&gt;</code>.</li>
+  <li>Add an entry to <code>GAMES</code> in <code>games.js</code>:</li>
+</ol>
+<pre>const GAMES = [
+  {
+    id: 'mygame',                    // unique — URLs become index.html?g=mygame
+    file: 'games/mygame.html',       // '' = dormant socket, flickers but has no power
+    kind: 'slot',                    // cabinet silhouette: slot | video | table
+    color: 'teal',                   // teal · violet · gold · rose · blue · ink
+  },
+];</pre>
+<p>The floor gives your machine a procedural wordmark (regenerated each load), an accent spine
+in your color, and a socket in the row. Visitors drag machines to reorder; the order persists
+in <code>localStorage</code> under <code>nebula-order</code> — order only, never the wallet.</p>
+
+<h2>MACHINE CONTRACT (casino-api.js)</h2>
+<pre>Casino.get()        // current mirrored session chip balance (number)
+Casino.add(50)      // optimistic stake/payout — short stakes silently top up
+Casino.set(500)     // no-op: the station owns the authoritative balance
+Casino.reset()      // no-op: reload for a fresh session, or use the cashier
+Casino.onChange(fn) // fires whenever the mirrored balance moves
+Casino.insideCasino // true when running inside the deck</pre>
+<ul>
+  <li>Same-origin: the bridge talks to <code>parent.Casino</code> directly.</li>
+  <li>Cross-origin: it falls back to <code>postMessage</code> — the deck answers only to the
+      <b>active machine's frame</b> (<code>e.source === frame.contentWindow</code>), so a stale
+      frame can never move chips.</li>
+  <li>Standalone: it falls back to a local station in this tab. No wallet is persisted.</li>
+  <li>Esc: the deck closes the machine when the game forwards
+      <code>{t:'esc'}</code> (the bridge does this for you).</li>
+</ul>
+
+<h2>px.js — THE GLYPH ENGINE</h2>
+<pre>PX.glyphs            // session pool of forged 9x9 species glyphs
+PX.digits            // ten 5x7 alien numerals, unique by Hamming distance
+PX.eye               // the one glyph that watches back — use it sparingly
+PX.wordmark(key, k)  // 2-4 glyphs, stable per session for a given key
+PX.drawGlyph(ctx, g, x, y, scale, mainColor, accentColor)
+PX.drawNumC(ctx, value, centerX, y, scale, main, accent)   // an inscription
+PX.drawChip(ctx, x, y, scale, denom)                       // 1 · 5 · 25 · 100 · 500
+PX.makeCanvas(w, h)  // { cv, ctx } with smoothing off
+PX.PAL               // the palette: near-black, bone, teal, dull red, muted jewels
+PX.setFavicon(glyph) // favicon generated from a session glyph — no files</pre>
+<p>Species: broken orbital rings, rune-branches, lightning forks, constellation chains,
+spirals, wedge clusters, starbursts, waveforms. Candidates are scored by pixel density and
+coherence (largest connected blob), so naive pixel-noise never survives. Each glyph carries
+1&ndash;2 bright accent pixels so species stay distinct at small sizes.</p>
+<p>Rules for machine builders: fillRect only · integer scales only · regenerate per load ·
+one luminous accent (teal), one danger (dull red), bone/ink neutrals, muted jewels elsewhere ·
+no glow-soup, no cartoon roundness, no Earth iconography.</p>
+
+<h2>DEEP LINKS &amp; BEHAVIOR</h2>
+<ul>
+  <li><code>index.html?g=slots</code> opens a machine directly;
+      <code>index.html?r=cashier</code> opens the cashier. Closing scrubs only <code>g</code>/<code>r</code>,
+      preserving <code>server</code> and other query keys.</li>
+  <li>Click a machine to play; Esc, the seal in the bar, or browser-back closes it.</li>
+  <li>Arrows/WASD or a click on the carpet walk your avatar. The right-wall service window
+      cashes chips into cigarettes; the left-wall door admits only smokers.</li>
+  <li>Drag machines to reorder — the deck remembers.</li>
+  <li>Dormant machines (<code>file: ''</code>) flicker and refuse politely, in glyph.</li>
+  <li>The hatch and droid remain as inert props. Every chip comes from the station.</li>
+</ul>
+
+<h2>THE POWERED MACHINES</h2>
+<p>All seven machines — slots, roulette, paigow, pachinko, scratchoff, flipacoin and wheelrotate —
+are wired to the one shared station wallet. There are no local refills, gifts or free-chip
+sources in any game file; a short bet is the only top-up, and it is silent.</p>
+
+<h2>SMALL TOUCHES <span style="color:var(--boneD)">(spoilers — hover to reveal)</span></h2>
+<ul>
+  <li><span class="spoiler">One glyph is an eye. It surfaces in machine screens, on the carpet — and as the ace.</span></li>
+  <li><span class="spoiler">A custodian droid crosses the carpet now and then. It watches, but no longer pays.</span></li>
+  <li><span class="spoiler">The vessel's wordmark keeps count of pokes. Three is a number it answers to.</span></li>
+  <li><span class="spoiler">A short stack is never refused. The next wager quietly begins again at a full stack.</span></li>
+  <li><span class="spoiler">Roulette's zero makes the rim recite a glyph ring. The wheel remembers.</span></li>
+  <li><span class="spoiler">Leave the deck alone for 45 seconds and it sleeps; anything wakes it.</span></li>
+  <li><span class="spoiler">Shooting stars pass the portholes. The favicon is a different sigil every visit.</span></li>
+</ul>
+
+<h2>SIMULATED CHIPS</h2>
+<p>The station owns one wallet per live connection. Reload or a dropped socket is a new visitor
+with a fresh 1000 chips and no cigarettes; nothing is persisted to disk. Simulated credits only —
+no real wagering aboard.</p>
+<p>100 chips buys one cigarette; ten cigarettes make a pack; ten packs make a carton. The cashier
+converts whole packs only. In the smoking room each cigarette burns for three seconds. Leaving
+early keeps your remaining cigarettes and the partial burn. The floor never locks you out: a bet
+that would run short is quietly restored to a full stack first.</p>
+
+<h2>RUN THE FLOOR</h2>
+<p>On a host with Docker: <code>docker compose up -d --build casino</code> serves the deck on
+port 8910. <code>docker compose run --rm casino npm test</code> runs the relay and Worker tests.
+Opened as <code>file://</code>, the deck runs a local solo station — no network, no other players.</p>
+
+<h2>DEPLOY THE FLOOR</h2>
+<p>The whole deck ships as one Cloudflare Worker, exactly like MojiMaki: static pages are served
+by Cloudflare's asset layer (free, unlimited), while <code>/__ws</code> and <code>/__station</code>
+run in one hibernating Durable Object. No browser file changes between local and edge.</p>
+<p>The complete push-to-Cloudflare runbook — CLI login, API token, GitHub secrets, custom domains,
+rollback and troubleshooting — lives in <code>docs/deployment.md</code> at the repository root.
+If you are new here, start with the root <code>README.md</code>.</p>
+<pre>npx wrangler login        # once
+npx wrangler deploy       # from casino/, next to wrangler.toml</pre>
+<p>That gives you <code>https://nebula-casino.&lt;your-subdomain&gt;.workers.dev</code> — the deck,
+all seven machines, the cashier, the smoking room and the shared wallet socket on one URL.
+<code>npx wrangler dev</code> runs the same Worker locally; <code>npx wrangler deploy --dry-run</code>
+checks the bundle without credentials, while the test suite guards the asset boundary.</p>
+<p>Custom domain: <code>npx wrangler deploy --domain casino.example.com</code> serves the deck only
+at that hostname and turns the <code>workers.dev</code> URL off. From CI, set
+<code>CLOUDFLARE_CUSTOM_DOMAIN</code> instead; the Deploy workflow passes it and prints the
+live URL in a green SUCCESS banner. Store it as a plain variable, not a GitHub secret or a
+GitLab masked variable: those show the URL as <code>***</code> or <code>[MASKED]</code>, and
+the deploy log then prints a yellow banner with the steps to fix it. The hostname is never
+written into the repository.</p>
+<ul>
+  <li><code>.assetsignore</code> keeps <code>server/</code>, <code>cloudflare/</code>,
+      <code>test/</code>, <code>wrangler.toml</code> and
+      <code>package.json</code> out of the public asset set. Keep it that way.</li>
+  <li>One Durable Object instance named <code>station</code> is the floor. Wallets travel with
+      their hibernating sockets; only ids, colors, counters and burn deadlines are persisted to
+      DO storage. A reload is still a new visitor with 1000 chips.</li>
+  <li>Live positions stay in memory and are copied onto the socket at most once every 2 s.
+      After a wake a peer can show the last known spot for up to 2 s, then the deck resyncs it.</li>
+  <li>Burn timers are DO alarms, not <code>setTimeout</code>: the object sleeps between
+      cigarettes and wakes for each one. <code>BURN_MS</code> is a Worker variable (default
+      3000), the edge twin of the Node relay's environment variable.</li>
+  <li>Storage writes come from settles, cashouts, room changes and burns. That is why chips are
+      batched in the client and why a single floor is the unit of scale.</li>
+  <li>CI runs <code>npm test</code> plus a wrangler dry run. The deploy workflow needs one
+      repository secret, <code>CLOUDFLARE_API_TOKEN</code> (template “Edit Cloudflare Workers”),
+      and an optional <code>CLOUDFLARE_ACCOUNT_ID</code> for multi-account tokens.</li>
+</ul>
+
+</main>
+</body>
+</html>

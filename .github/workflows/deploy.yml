@@ -1,0 +1,392 @@
+# CASINO — deploy the whole deck (pages + shared-wallet socket) to one
+# Cloudflare Worker. Set one repository secret: CLOUDFLARE_API_TOKEN
+# (template "Edit Cloudflare Workers"). Add CLOUDFLARE_ACCOUNT_ID only if
+# your token can see more than one account. Add CLOUDFLARE_CUSTOM_DOMAIN
+# (e.g. casino.example.com; a repository variable) to serve only on that
+# hostname; it turns the workers.dev URL off. A secret also deploys, but
+# GitHub masks the URL as ***; the SUCCESS step then prints a yellow banner
+# with the steps to move it to a variable. Runs only by hand: Actions >
+# Deploy > Run workflow. Any failure ends in a red FAILED step with an
+# ASCII banner and the reason; a deploy ends in a green SUCCESS step named
+# after the live URL. Both also go on the run summary.
+# The same steps are inlined in .gitlab-ci.yml.
+name: Deploy
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Test wall
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Relay + Worker tests
+        working-directory: casino
+        run: npm test
+      - name: Wrangler dry run
+        working-directory: casino
+        run: npx --yes wrangler@latest deploy --dry-run --outdir /tmp/casino-dry-run
+      - name: TESTS FAILED
+        if: failure()
+        run: |
+          set -u
+
+          RED=$'\e[1;97;41m'
+          RESET=$'\e[0m'
+          WIDTH=72
+
+          banner() {
+            local color=$1 line
+            shift
+            printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+            for line in "$@"; do
+              printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+            done
+            printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+          }
+
+          lines=(
+            ' _____ _    ___ _     _____ ____'
+            '|  ___/ \  |_ _| |   | ____|  _ \'
+            '| |_ / _ \  | || |   |  _| | | | |'
+            '|  _/ ___ \ | || |___| |___| |_| |'
+            '|_|/_/   \_\___|_____|_____|____/'
+            ''
+            'TESTS FAILED: NOTHING WAS DEPLOYED'
+            ''
+            'The red step above has the failing test or bundle error.'
+            'Fix it and run Deploy again.'
+          )
+          banner "$RED" "${lines[@]}"
+          echo '::error title=Tests failed::Nothing was deployed. See the red step in the Test wall job.'
+          {
+            echo '## Tests failed: nothing was deployed'
+            echo
+            echo '```text'
+            printf '%s\n' "${lines[@]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+  deploy:
+    name: Deploy → Cloudflare Workers
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Deploy
+        id: deploy
+        working-directory: casino
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # A repository variable is preferred: secrets are masked as ***
+          # in logs, which would hide the live URL in the success banner.
+          CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN || secrets.CLOUDFLARE_CUSTOM_DOMAIN }}
+        run: |
+          set -u
+
+          YELLOW=$'\e[1;30;43m'
+          RESET=$'\e[0m'
+          WIDTH=72
+
+          # banner COLOR LINE... : a solid colored block, one padded row per line.
+          banner() {
+            local color=$1 line
+            shift
+            printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+            for line in "$@"; do
+              printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+            done
+            printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+          }
+
+          # stop LINE... : the reason the DEPLOY FAILED step prints.
+          stop() {
+            printf '%s\n' "$@" > "$RUNNER_TEMP/deploy-failure.txt"
+          }
+
+          # annotate LEVEL TITLE MESSAGE : GitHub annotation on the run page.
+          annotate() {
+            local level=$1 title=$2 message=$3
+            message=${message//'%'/'%25'}
+            message=${message//$'\r'/'%0D'}
+            message=${message//$'\n'/'%0A'}
+            printf '::%s title=%s::%s\n' "$level" "$title" "$message"
+          }
+
+          trim() {
+            local v=$1
+            v=${v#"${v%%[![:space:]]*}"}
+            v=${v%"${v##*[![:space:]]}"}
+            printf '%s' "$v"
+          }
+
+          WHERE='GitHub: Settings > Secrets and variables > Actions'
+          TOKEN=$(trim "${CLOUDFLARE_API_TOKEN-}")
+          ACCOUNT=$(trim "${CLOUDFLARE_ACCOUNT_ID-}")
+          DOMAIN=$(trim "${CLOUDFLARE_CUSTOM_DOMAIN-}")
+
+          # ── validate first, deploy nothing on a bad setting ──────────
+          errors=()
+          if [ -z "$TOKEN" ]; then
+            errors+=(
+              '- CLOUDFLARE_API_TOKEN is not set.'
+              '  Create it: dash.cloudflare.com > My Profile > API Tokens >'
+              '  Create Token > template "Edit Cloudflare Workers".'
+            )
+          fi
+          if [ -n "$ACCOUNT" ] && ! [[ $ACCOUNT =~ ^[0-9a-f]{32}$ ]]; then
+            errors+=(
+              "- CLOUDFLARE_ACCOUNT_ID is not 32 hex characters (it has ${#ACCOUNT})."
+              '  Copy it from Workers & Pages > Account Details > Account ID,'
+              '  or delete it if your token sees only one account.'
+            )
+          fi
+          if [ -n "$DOMAIN" ] && ! [[ $DOMAIN =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]; then
+            errors+=(
+              '- CLOUDFLARE_CUSTOM_DOMAIN must be a bare hostname,'
+              '  e.g. casino.example.com (no https://, no path, no port).'
+            )
+          fi
+          if [ "${#errors[@]}" -gt 0 ]; then
+            stop \
+              'DEPLOY STOPPED: FIX THESE SETTINGS' \
+              '' \
+              "${errors[@]}" \
+              '' \
+              'Fix them in:' \
+              "  $WHERE" \
+              'then run Deploy again. Nothing was deployed.'
+            annotate error 'Deploy stopped' \
+              "Missing or invalid deploy settings. Fix them in $WHERE. Nothing was deployed."
+            exit 1
+          fi
+
+          export CLOUDFLARE_API_TOKEN="$TOKEN"
+          if [ -n "$ACCOUNT" ]; then export CLOUDFLARE_ACCOUNT_ID="$ACCOUNT"; else unset CLOUDFLARE_ACCOUNT_ID; fi
+
+          if [ -z "$DOMAIN" ]; then
+            banner "$YELLOW" \
+              'NOTE: NO CUSTOM DOMAIN SET' \
+              '' \
+              'Deploying to the workers.dev URL. To serve on your own hostname,' \
+              'add CLOUDFLARE_CUSTOM_DOMAIN in:' \
+              "  $WHERE"
+            annotate warning 'No custom domain' \
+              "Deploying to workers.dev. Add CLOUDFLARE_CUSTOM_DOMAIN in $WHERE to use your own hostname."
+          fi
+
+          OUT=$(mktemp)
+          trap 'rm -f "$OUT"' EXIT
+          args=(--yes wrangler@latest deploy)
+          if [ -n "$DOMAIN" ]; then args+=(--domain "$DOMAIN"); fi
+
+          # Wrangler appends one JSON line per command to WRANGLER_OUTPUT_FILE_PATH;
+          # the "deploy" entry lists the URLs it deployed to under "targets".
+          export WRANGLER_OUTPUT_FILE_PATH="$OUT"
+          status=0
+          (npx "${args[@]}") 2>&1 || status=$?
+
+          if [ "$status" -ne 0 ]; then
+            stop \
+              "DEPLOY FAILED (wrangler exit code $status)" \
+              '' \
+              "Wrangler's error is at the end of the Deploy step log." \
+              'Wrangler uploads the code before it attaches routes and domains,' \
+              'so a failure late in the deploy can leave the new code live.' \
+              'Fix the error and run Deploy again.'
+            annotate error 'Deploy failed' "Wrangler exited with code $status. See the Deploy step log."
+            exit "$status"
+          fi
+
+          URLS=$(node -e '
+            const fs = require("fs");
+            const urls = [];
+            for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
+              let entry;
+              try { entry = JSON.parse(line); } catch { continue; }
+              if (entry.type !== "deploy" || !Array.isArray(entry.targets)) continue;
+              for (let t of entry.targets) {
+                t = String(t).replace(/ \(.*\)$/, "");
+                urls.push(/^https?:\/\//.test(t) ? t : "https://" + t);
+              }
+            }
+            console.log(urls.join("\n"));
+          ' "$OUT")
+
+          if [ -z "$URLS" ]; then
+            banner "$YELLOW" \
+              'DEPLOYED, BUT WRANGLER REPORTED NO URL' \
+              '' \
+              'Check Workers & Pages > your Worker > Settings > Domains & Routes.'
+            annotate warning 'Deployed without a URL' \
+              'Wrangler reported no URL. Check Domains & Routes in the dashboard.'
+            exit 0
+          fi
+
+          # The SUCCESS step reads these; its name shows the first URL.
+          {
+            echo "url=${URLS%%$'\n'*}"
+            echo 'urls<<URLS_EOF'
+            echo "$URLS"
+            echo 'URLS_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN != '' && 'SUCCESS (URL masked as ***, see banner)' || steps.deploy.outputs.url && format('SUCCESS → {0}', steps.deploy.outputs.url) || 'SUCCESS' }}
+        env:
+          URLS: ${{ steps.deploy.outputs.urls }}
+          # Only "set" or "", never the value. GitHub masks every secret
+          # value as *** in logs, so a domain stored as a secret hides the URL.
+          DOMAIN_SECRET: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN != '' && 'set' || '' }}
+          DOMAIN_VAR: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN != '' && 'set' || '' }}
+        run: |
+          set -u
+
+          GREEN=$'\e[1;97;42m'
+          YELLOW=$'\e[1;30;43m'
+          RESET=$'\e[0m'
+          WIDTH=72
+
+          banner() {
+            local color=$1 line
+            shift
+            printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+            for line in "$@"; do
+              printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+            done
+            printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+          }
+
+          art=(
+            ' ____  _   _  ____ ____ _____ ____ ____'
+            '/ ___|| | | |/ ___/ ___| ____/ ___/ ___|'
+            '\___ \| | | | |  | |   |  _| \___ \___ \'
+            ' ___) | |_| | |__| |___| |___ ___) |__) |'
+            '|____/ \___/ \____\____|_____|____/____/'
+          )
+          if [ -n "$URLS" ]; then
+            mapfile -t url_list <<< "$URLS"
+          else
+            url_list=(
+              'Wrangler reported no URL. Check Workers & Pages >'
+              'your Worker > Settings > Domains & Routes.'
+            )
+          fi
+
+          masked=()
+          if [ -n "$DOMAIN_SECRET" ]; then
+            masked=(
+              'URL SHOWS *** ? THE DOMAIN IS STORED AS A SECRET'
+              ''
+              'GitHub masks secret values as *** in logs.'
+              'To show the URL, in GitHub: Settings > Secrets and variables >'
+              'Actions:'
+            )
+            if [ -z "$DOMAIN_VAR" ]; then
+              masked+=(
+                '  1. Variables tab: add CLOUDFLARE_CUSTOM_DOMAIN,'
+                '     same hostname (e.g. casino.example.com).'
+                '  2. Secrets tab: delete CLOUDFLARE_CUSTOM_DOMAIN.'
+              )
+            else
+              masked+=(
+                '  1. The variable is already set.'
+                '  2. Secrets tab: delete CLOUDFLARE_CUSTOM_DOMAIN.'
+              )
+            fi
+            masked+=('  3. Run Deploy again.')
+          fi
+
+          banner "$GREEN" "${art[@]}" '' 'DEPLOYED: THE CASINO IS LIVE' '' "${url_list[@]}"
+          if [ -n "$URLS" ]; then
+            for url in "${url_list[@]}"; do echo "::notice title=Live::$url"; done
+          fi
+          if [ "${#masked[@]}" -gt 0 ]; then
+            banner "$YELLOW" "${masked[@]}"
+            echo '::warning title=URL masked as ***::CLOUDFLARE_CUSTOM_DOMAIN is a secret, so GitHub masks it. Store it as a repository variable and delete the secret.'
+          fi
+          {
+            echo '## Deployed: the casino is live'
+            echo
+            echo '```text'
+            printf '%s\n' "${art[@]}"
+            echo '```'
+            echo
+            if [ -n "$URLS" ]; then
+              for url in "${url_list[@]}"; do echo "- <$url>"; done
+            else
+              printf '%s\n' "${url_list[@]}"
+            fi
+            if [ "${#masked[@]}" -gt 0 ]; then
+              echo
+              echo '```text'
+              printf '%s\n' "${masked[@]}"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: DEPLOY FAILED
+        if: failure()
+        run: |
+          set -u
+
+          RED=$'\e[1;97;41m'
+          RESET=$'\e[0m'
+          WIDTH=72
+
+          banner() {
+            local color=$1 line
+            shift
+            printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+            for line in "$@"; do
+              printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+            done
+            printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+          }
+
+          art=(
+            ' _____ _    ___ _     _____ ____'
+            '|  ___/ \  |_ _| |   | ____|  _ \'
+            '| |_ / _ \  | || |   |  _| | | | |'
+            '|  _/ ___ \ | || |___| |___| |_| |'
+            '|_|/_/   \_\___|_____|_____|____/'
+          )
+          if [ -s "$RUNNER_TEMP/deploy-failure.txt" ]; then
+            mapfile -t why < "$RUNNER_TEMP/deploy-failure.txt"
+          else
+            why=(
+              'DEPLOY FAILED BEFORE IT STARTED'
+              ''
+              'The red step above failed before Deploy ran.'
+              'Its log has the error. Nothing was deployed.'
+            )
+            echo '::error title=Deploy failed::A setup step failed before Deploy ran. Nothing was deployed.'
+          fi
+
+          banner "$RED" "${art[@]}" '' "${why[@]}"
+          {
+            echo '## Deploy failed'
+            echo
+            echo '```text'
+            printf '%s\n' "${art[@]}" '' "${why[@]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

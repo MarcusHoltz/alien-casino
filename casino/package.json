@@ -1,0 +1,12 @@
+{
+  "name": "nebula-casino",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.mjs",
+    "dev:worker": "npx --yes wrangler dev",
+    "deploy": "npx --yes wrangler deploy",
+    "deploy:dry-run": "npx --yes wrangler deploy --dry-run",
+    "test": "node --test test/*.test.mjs"
+  }
+}

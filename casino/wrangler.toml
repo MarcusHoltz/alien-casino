@@ -1,0 +1,39 @@
+# ─────────────────────────────────────────────────────────────────────
+# CASINO — the whole deck on one Cloudflare Worker
+#
+#     npx wrangler login        # once (opens a browser)
+#     npx wrangler deploy       # from casino/ (this directory)
+#
+# → https://nebula-casino.<your-subdomain>.workers.dev — the deck, all
+#   seven games, the shared wallet socket and /__station on one URL.
+#   Pages are static assets (free, unlimited); the socket and status route
+#   run in the StationRoom Durable Object with WebSocket hibernation.
+#
+# CI/CD: .github/workflows/deploy.yml runs `npx wrangler deploy` with
+#   CLOUDFLARE_API_TOKEN (optional CLOUDFLARE_ACCOUNT_ID for multi-account
+#   tokens). Tests gate the deploy.
+# ─────────────────────────────────────────────────────────────────────
+name = "nebula-casino"
+main = "cloudflare/worker.mjs"
+compatibility_date = "2025-09-01"
+
+# One Durable Object instance ("station" — see worker.mjs) is the whole
+# floor: all players, all wallets, both rooms, one shared station.
+[[durable_objects.bindings]]
+name = "STATION"
+class_name = "StationRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StationRoom"]
+
+# The Node relay reads this from the environment; the Worker reads it from
+# the binding. 3000 ms per cigarette, exactly like the local floor.
+[vars]
+BURN_MS = "3000"
+
+# Static assets: the deck root (minus .assetsignore) is served by
+# Cloudflare. Requests matching no asset — /__ws, /__station — fall
+# through to the Worker above.
+[assets]
+directory = "."

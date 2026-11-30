@@ -1,0 +1,310 @@
+# CASINO: test, then deploy the whole deck (pages + shared-wallet socket)
+# to one Cloudflare Worker. Set one CI/CD variable (Settings > CI/CD >
+# Variables, tick "Mask variable"): CLOUDFLARE_API_TOKEN (template "Edit
+# Cloudflare Workers"). Add CLOUDFLARE_ACCOUNT_ID only if your token can
+# see more than one account. Add CLOUDFLARE_CUSTOM_DOMAIN (e.g.
+# casino.example.com; leave "Mask variable" unticked so the success banner
+# can show the URL) to serve only on that hostname; it turns the
+# workers.dev URL off. GitLab cannot tell a job whether a variable is
+# masked, so with a domain set the SUCCESS banner is followed by a yellow
+# note on fixing [MASKED]. Same steps as .github/workflows/deploy.yml.
+# Tests run on every pipeline; deploy is a manual play button on main.
+# Any failure in tests or deploy ends the job log with a red ASCII FAILED
+# banner and the reason; a deploy ends it with a green ASCII SUCCESS banner
+# and the live URL. after_script prints them, so they show even when the
+# script stops early.
+stages: [test, deploy]
+
+default:
+  image: node:24
+
+tests:
+  stage: test
+  script:
+    - |
+      set -u
+
+      YELLOW=$'\e[1;30;43m'
+      RESET=$'\e[0m'
+      WIDTH=72
+
+      banner() {
+        local color=$1 line
+        shift
+        printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+        for line in "$@"; do
+          printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+        done
+        printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+      }
+
+      missing=()
+      if [ -z "${CLOUDFLARE_API_TOKEN-}" ]; then
+        missing+=('- CLOUDFLARE_API_TOKEN      required to deploy')
+      fi
+      if [ -z "${CLOUDFLARE_CUSTOM_DOMAIN-}" ]; then
+        missing+=('- CLOUDFLARE_CUSTOM_DOMAIN  optional; without it: workers.dev URL')
+      fi
+      if [ "${#missing[@]}" -eq 0 ]; then
+        echo 'Deploy settings: CLOUDFLARE_API_TOKEN and CLOUDFLARE_CUSTOM_DOMAIN are available.'
+      else
+        banner "$YELLOW" \
+          'WARNING: DEPLOY SETTINGS NOT AVAILABLE TO THIS RUN' \
+          '' \
+          "${missing[@]}" \
+          '' \
+          'Add them in:' \
+          '  GitLab: Settings > CI/CD > Variables' \
+          'Protected variables only reach protected branches.' \
+          'This warning does not fail CI.'
+      fi
+    - cd casino
+    - npm test
+    - npx --yes wrangler@latest deploy --dry-run --outdir /tmp/casino-dry-run
+  after_script:
+    - |
+      [ "${CI_JOB_STATUS-}" = failed ] || exit 0
+
+      RED=$'\e[1;97;41m'
+      RESET=$'\e[0m'
+      WIDTH=72
+
+      banner() {
+        local color=$1 line
+        shift
+        printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+        for line in "$@"; do
+          printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+        done
+        printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+      }
+
+      banner "$RED" \
+        ' _____ _    ___ _     _____ ____' \
+        '|  ___/ \  |_ _| |   | ____|  _ \' \
+        '| |_ / _ \  | || |   |  _| | | | |' \
+        '|  _/ ___ \ | || |___| |___| |_| |' \
+        '|_|/_/   \_\___|_____|_____|____/' \
+        '' \
+        'TESTS FAILED: NOTHING CAN BE DEPLOYED' \
+        '' \
+        'The failing test or bundle error is above this banner.' \
+        'Fix it and run the pipeline again.'
+
+deploy:
+  stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+  # Optional by-hand deploy: a pipeline can pass without pressing play.
+  allow_failure: true
+  resource_group: deploy
+  script:
+    - |
+      set -u
+
+      YELLOW=$'\e[1;30;43m'
+      RESET=$'\e[0m'
+      WIDTH=72
+
+      # banner COLOR LINE... : a solid colored block, one padded row per line.
+      banner() {
+        local color=$1 line
+        shift
+        printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+        for line in "$@"; do
+          printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+        done
+        printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+      }
+
+      # after_script runs in a new shell; it reads these two files.
+      FAIL_FILE="$CI_PROJECT_DIR/.deploy-failure"
+      URLS_FILE="$CI_PROJECT_DIR/.deploy-urls"
+
+      # stop LINE... : the reason the after_script FAILED banner prints.
+      stop() {
+        printf '%s\n' "$@" > "$FAIL_FILE"
+      }
+
+      trim() {
+        local v=$1
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        printf '%s' "$v"
+      }
+
+      WHERE='GitLab: Settings > CI/CD > Variables'
+      TOKEN=$(trim "${CLOUDFLARE_API_TOKEN-}")
+      ACCOUNT=$(trim "${CLOUDFLARE_ACCOUNT_ID-}")
+      DOMAIN=$(trim "${CLOUDFLARE_CUSTOM_DOMAIN-}")
+
+      # ── validate first, deploy nothing on a bad setting ──────────
+      errors=()
+      if [ -z "$TOKEN" ]; then
+        errors+=(
+          '- CLOUDFLARE_API_TOKEN is not set.'
+          '  Create it: dash.cloudflare.com > My Profile > API Tokens >'
+          '  Create Token > template "Edit Cloudflare Workers".'
+        )
+      fi
+      if [ -n "$ACCOUNT" ] && ! [[ $ACCOUNT =~ ^[0-9a-f]{32}$ ]]; then
+        errors+=(
+          "- CLOUDFLARE_ACCOUNT_ID is not 32 hex characters (it has ${#ACCOUNT})."
+          '  Copy it from Workers & Pages > Account Details > Account ID,'
+          '  or delete it if your token sees only one account.'
+        )
+      fi
+      if [ -n "$DOMAIN" ] && ! [[ $DOMAIN =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]; then
+        errors+=(
+          '- CLOUDFLARE_CUSTOM_DOMAIN must be a bare hostname,'
+          '  e.g. casino.example.com (no https://, no path, no port).'
+        )
+      fi
+      if [ "${#errors[@]}" -gt 0 ]; then
+        stop \
+          'DEPLOY STOPPED: FIX THESE SETTINGS' \
+          '' \
+          "${errors[@]}" \
+          '' \
+          'Fix them in:' \
+          "  $WHERE" \
+          'then press Deploy again. Nothing was deployed.'
+        exit 1
+      fi
+
+      export CLOUDFLARE_API_TOKEN="$TOKEN"
+      if [ -n "$ACCOUNT" ]; then export CLOUDFLARE_ACCOUNT_ID="$ACCOUNT"; else unset CLOUDFLARE_ACCOUNT_ID; fi
+
+      if [ -z "$DOMAIN" ]; then
+        banner "$YELLOW" \
+          'NOTE: NO CUSTOM DOMAIN SET' \
+          '' \
+          'Deploying to the workers.dev URL. To serve on your own hostname,' \
+          'add CLOUDFLARE_CUSTOM_DOMAIN in:' \
+          "  $WHERE"
+      fi
+
+      OUT=$(mktemp)
+      trap 'rm -f "$OUT"' EXIT
+      args=(--yes wrangler@latest deploy)
+      if [ -n "$DOMAIN" ]; then args+=(--domain "$DOMAIN"); fi
+
+      # Wrangler appends one JSON line per command to WRANGLER_OUTPUT_FILE_PATH;
+      # the "deploy" entry lists the URLs it deployed to under "targets".
+      export WRANGLER_OUTPUT_FILE_PATH="$OUT"
+      cd casino
+      status=0
+      (npx "${args[@]}") 2>&1 || status=$?
+
+      if [ "$status" -ne 0 ]; then
+        stop \
+          "DEPLOY FAILED (wrangler exit code $status)" \
+          '' \
+          "Wrangler's error is printed above the FAILED banner." \
+          'Wrangler uploads the code before it attaches routes and domains,' \
+          'so a failure late in the deploy can leave the new code live.' \
+          'Fix the error and press Deploy again.'
+        exit "$status"
+      fi
+
+      URLS=$(node -e '
+        const fs = require("fs");
+        const urls = [];
+        for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
+          let entry;
+          try { entry = JSON.parse(line); } catch { continue; }
+          if (entry.type !== "deploy" || !Array.isArray(entry.targets)) continue;
+          for (let t of entry.targets) {
+            t = String(t).replace(/ \(.*\)$/, "");
+            urls.push(/^https?:\/\//.test(t) ? t : "https://" + t);
+          }
+        }
+        console.log(urls.join("\n"));
+      ' "$OUT")
+
+      if [ -z "$URLS" ]; then
+        banner "$YELLOW" \
+          'DEPLOYED, BUT WRANGLER REPORTED NO URL' \
+          '' \
+          'Check Workers & Pages > your Worker > Settings > Domains & Routes.'
+        exit 0
+      fi
+
+      echo "$URLS" > "$URLS_FILE"
+  after_script:
+    - |
+      RED=$'\e[1;97;41m'
+      GREEN=$'\e[1;97;42m'
+      YELLOW=$'\e[1;30;43m'
+      RESET=$'\e[0m'
+      WIDTH=72
+
+      banner() {
+        local color=$1 line
+        shift
+        printf '\n%s%*s%s\n' "$color" "$WIDTH" '' "$RESET"
+        for line in "$@"; do
+          printf '%s  %-*s%s\n' "$color" "$((WIDTH - 2))" "$line" "$RESET"
+        done
+        printf '%s%*s%s\n\n' "$color" "$WIDTH" '' "$RESET"
+      }
+
+      FAIL_FILE="$CI_PROJECT_DIR/.deploy-failure"
+      URLS_FILE="$CI_PROJECT_DIR/.deploy-urls"
+
+      case "${CI_JOB_STATUS-}" in
+        success)
+          if [ -s "$URLS_FILE" ]; then
+            mapfile -t url_list < "$URLS_FILE"
+          else
+            url_list=(
+              'Wrangler reported no URL. Check Workers & Pages >'
+              'your Worker > Settings > Domains & Routes.'
+            )
+          fi
+          banner "$GREEN" \
+            ' ____  _   _  ____ ____ _____ ____ ____' \
+            '/ ___|| | | |/ ___/ ___| ____/ ___/ ___|' \
+            '\___ \| | | | |  | |   |  _| \___ \___ \' \
+            ' ___) | |_| | |__| |___| |___ ___) |__) |' \
+            '|____/ \___/ \____\____|_____|____/____/' \
+            '' \
+            'DEPLOYED: THE CASINO IS LIVE' \
+            '' \
+            "${url_list[@]}"
+          # GitLab gives a job no way to tell if a variable is masked, so
+          # this hint shows whenever a custom domain is set.
+          if [ -n "${CLOUDFLARE_CUSTOM_DOMAIN-}" ]; then
+            banner "$YELLOW" \
+              'URL SHOWS [MASKED] ? THE DOMAIN VARIABLE IS MASKED' \
+              '' \
+              'GitLab replaces masked values with [MASKED] in job logs.' \
+              'To show the URL, in GitLab: Settings > CI/CD > Variables:' \
+              '  1. Delete CLOUDFLARE_CUSTOM_DOMAIN.' \
+              '  2. Add it again, same hostname, Visibility: Visible.' \
+              '  3. Press Deploy again.' \
+              'If the URL above is readable, ignore this note.'
+          fi
+          ;;
+        failed)
+          if [ -s "$FAIL_FILE" ]; then
+            mapfile -t why < "$FAIL_FILE"
+          else
+            why=(
+              'DEPLOY FAILED BEFORE IT STARTED'
+              ''
+              'The job failed before the deploy ran.'
+              'Its error is above this banner. Nothing was deployed.'
+            )
+          fi
+          banner "$RED" \
+            ' _____ _    ___ _     _____ ____' \
+            '|  ___/ \  |_ _| |   | ____|  _ \' \
+            '| |_ / _ \  | || |   |  _| | | | |' \
+            '|  _/ ___ \ | || |___| |___| |_| |' \
+            '|_|/_/   \_\___|_____|_____|____/' \
+            '' \
+            "${why[@]}"
+          ;;
+      esac
