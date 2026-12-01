@@ -196,7 +196,8 @@ function placeCanvas(el,w,h,s){el.style.width=(w*s)+'px';el.style.height=(h*s)+'
 function fit(){
   var vw=window.innerWidth,vh=window.innerHeight;
   var reserve=top.offsetHeight+controls.offsetHeight+34;
-  S=clamp(Math.floor(Math.min((vw-20)/SW,(vh-reserve)/SH)),1,9);
+  var fs=Math.min((vw-20)/SW,(vh-reserve)/SH);
+  S=clamp(fs>=2?Math.floor(fs):fs,1,9);
   placeCanvas(scene,SW,SH,S);frame.style.width=(SW*S)+'px';frame.style.height=(SH*S)+'px';layer.style.width=(SW*S)+'px';layer.style.height=(SH*S)+'px';
   WS=clamp(Math.min(S,3),1,3);placeCanvas(watch,28,28,WS);
   var ps=clamp(Math.min(S,5),1,5);placeCanvas(plate,72,11,ps);
